@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#101827">
+<title>قهرمان سرعت بی‌نهایت</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101827;color:white;font-family:Tahoma,Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:absolute;inset:0;pointer-events:none}
+.top{display:flex;justify-content:space-between;align-items:flex-start;padding:12px;gap:8px}
+.pill{background:#07111dcc;border:1px solid #ffffff30;border-radius:14px;padding:9px 12px;font-size:13px;backdrop-filter:blur(8px)}
+#score{font-weight:bold;font-size:17px}
+#message{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);width:min(90%,420px);text-align:center;background:#07111de8;border:1px solid #ffffff35;border-radius:20px;padding:22px;pointer-events:auto}
+#message h1{margin:0 0 10px;font-size:25px}#message p{line-height:1.9;font-size:14px;color:#d9e3f2}
+button,select{font:inherit;border:0;border-radius:12px;padding:11px 15px;background:#ffb000;color:#151515;font-weight:bold}
+#start{min-width:145px;margin-top:8px}
+#controls{position:absolute;bottom:15px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 14px;pointer-events:none}
+.cluster{display:flex;gap:9px;pointer-events:auto}
+.ctrl{width:62px;height:62px;border-radius:18px;background:#07111dcc;color:white;border:1px solid #ffffff50;font-size:23px;touch-action:none;user-select:none}
+.ctrl.gas{background:#0b9e65dd}.ctrl.brake{background:#d45a38dd}
+#settings{position:absolute;top:66px;right:12px;display:flex;gap:7px;pointer-events:auto}
+#settings select{max-width:130px;padding:8px;font-size:12px}
+#hint{position:absolute;bottom:90px;left:50%;transform:translateX(-50%);font-size:11px;color:#fff;background:#07111d99;padding:6px 10px;border-radius:10px;white-space:nowrap}
+@media(min-width:800px){.ctrl{width:70px;height:70px}.top{padding:18px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+ <div class="top">
+  <div class="pill">🏆 قهرمان سرعت بی‌نهایت</div>
+  <div class="pill">امتیاز: <span id="score">۰</span></div>
+  <div class="pill">سرعت: <span id="speed">۰</span></div>
+ </div>
+ <div id="settings">
+  <select id="track" aria-label="انتخاب مسیر">
+   <option value="desert">ایران؛ جاده کویری</option><option value="city">تهران؛ بزرگراه شهری</option>
+   <option value="beach">ساحل گرمسیری</option><option value="snow">جاده برفی</option>
+  </select>
+  <button id="music">♫ موسیقی: خاموش</button>
+ </div>
+ <div id="message">
+  <h1>🏁 قهرمان سرعت بی‌نهایت</h1>
+  <p>از موانع و ماشین‌ها دوری کن و تا پایان مسیر رانندگی کن!<br>با برخورد، مسابقه تمام می‌شود.</p>
+  <button id="start">شروع مسابقه</button>
+ </div>
+ <div id="hint">برای حرکت از دکمه‌های پایین استفاده کن</div>
+ <div id="controls">
+  <div class="cluster">
+   <button class="ctrl" data-move="left">◀</button><button class="ctrl" data-move="right">▶</button>
+  </div>
+  <div class="cluster">
+   <button class="ctrl brake" data-move="brake">−</button><button class="ctrl gas" data-move="gas">▲</button>
+  </div>
+ </div>
+</div>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+const root=document.getElementById('game');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x87b9d8); scene.fog=new THREE.Fog(0x87b9d8,35,150);
+const camera=new THREE.PerspectiveCamera( sixty=62, innerWidth/innerHeight, .1, 250);
+camera.position.set(0,6,12); camera.lookAt(0,0,-12);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true; root.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x59606b,2));
+const sun=new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(-5,12,8); sun.castShadow=true; scene.add(sun);
+const mat=(color,rough=.8)=>new THREE.MeshStandardMaterial({color,roughness:rough});
+const roadMat=mat(0x343a43), lineMat=mat(0xffffff), dark=mat(0x151b25), tire=mat(0x090b0e), glass= new THREE.MeshStandardMaterial({color:0x79c6e8,metalness:.2,roughness:.2});
+let road, ground, sideObjects=[], obstacles=[], rivals=[], laneMarks=[];
+function box(parent,w,h,d,material,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
+function makeCar(color=0x8c35ff){
+ const g=new THREE.Group(), body=mat(color,.35);
+ box(g,1.55,.48,2.7,body,0,.62,0); box(g,1.18,.48,1.25,glass,0,1.02,-.18);
+ for(const x of [-.83,.83])for(const z of [-.85,.85]){const w=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.18,14),tire);w.rotation.z=Math.PI/2;w.position.set(x,.34,z);g.add(w)}
+ box(g,1.35,.12,.42,mat(0xfff1b0),0,.62,-1.37);
+ return g;
+}
+const player=makeCar(0x8b38ff);player.position.set(0,0,5);scene.add(player);
+function clearWorld(){for(const o of [...sideObjects,...obstacles,...rivals,...laneMarks])scene.remove(o);sideObjects=[];obstacles=[];rivals=[];laneMarks=[];if(road)scene.remove(road);if(ground)scene.remove(ground)}
+function buildWorld(type){
+ clearWorld();
+ const configs={
+ desert:{sky:0xe9b86d,ground:0xc99a53,side:0xb87836},
+ city:{sky:0x91b6d4,ground:0x555b62,side:0x66717d},
+ beach:{sky:0x68c8e8,ground:0xe4cf8b,side:0x24a88b},
+ snow:{sky:0xc9e3f2,ground:0xe8f2f7,side:0xa8c6d8}
+ }[type];
+ scene.background=new THREE.Color(configs.sky);scene.fog=new THREE.Fog(configs.sky,38,155);
+ ground=new THREE.Mesh(new THREE.PlaneGeometry(200,240),mat(configs.ground));ground.rotation.x=-Math.PI/2;ground.position.set(0,-.08,-75);scene.add(ground);
+ road=new THREE.Mesh(new THREE.PlaneGeometry(12,240),roadMat);road.rotation.x=-Math.PI/2;road.position.set(0,0,-75);scene.add(road);
+ for(let x of [-6.1,6.1]){let edge=new THREE.Mesh(new THREE.BoxGeometry(.18,.04,240),lineMat);edge.position.set(x,.03,-75);scene.add(edge);laneMarks.push(edge)}
+ for(let z=-180;z<20;z+=10)for(let x of [-2,2]){let m=new THREE.Mesh(new THREE.BoxGeometry(.12,.025,4),lineMat);m.position.set(x,.035,z);scene.add(m);laneMarks.push(m)}
+ for(let i=0;i<42;i++){
+  const side=i%2?1:-1,z=-i*5-8,x=side*(9+Math.random()*13);
+  let obj;
+  if(type==='city'){obj=new THREE.Group();let h=5+Math.random()*17;box(obj,3,h,3,mat([0x8b9aa8,0x6d7f91,0x9b8d84][i%3]),0,h/2,0);for(let y=1;y<h;y+=2)for(let xx of [-.7,.7])box(obj,.35,.55,.04,mat(0xffe6a3),xx,y,1.52)}
+  else if(type==='beach'){obj=new THREE.Group();let trunk=box(obj,.22,2.4,.22,mat(0x80552d),0,1.2,0);let crown=new THREE.Mesh(new THREE.SphereGeometry(1.3,8,6),mat(0x16834d));crown.scale.set(1,.5,1);crown.position.y=2.7;obj.add(crown)}
+  else if(type==='snow'){obj=new THREE.Group();let trunk=box(obj,.35,2.4,.35,mat(0x76513a),0,1.2,0);for(let j=0;j<3;j++){let c=new THREE.Mesh(new THREE.ConeGeometry(1.4-j*.3,2,7),mat(0x286b5a));c.position.y=2+j*.8;obj.add(c)}}
+  else {obj=new THREE.Group();let rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1.5+Math.random()),mat(0xa96832));rock.position.y=.6;obj.add(rock)}
+  obj.position.set(x,0,z);scene.add(obj);sideObjects.push(obj);
+ }
+}
+buildWorld('desert');
+let running=false,ended=false,score=0,speed=0,playerX=0,move={left:false,right:false,gas:false,brake:false},spawnTimer=0,elapsed=0;
+const scoreEl=document.getElementById('score'),speedEl=document.getElementById('speed'),msg=document.getElementById('message');
+function fa(n){return Math.floor(n).toLocaleString('fa-IR')}
+function spawn(){
+ const lane=[-4,0,4][Math.floor(Math.random()*3)];
+ if(Math.random()<.58){
+  const o=new THREE.Group();const c=makeCar([0x1689ff,0xff3d56,0xffb000][Math.floor(Math.random()*3)]);o.add(c);o.position.set(lane,0,-115);scene.add(o);rivals.push(o);
+ }else{
+  const o=new THREE.Group();box(o,1.45,1.2,1.4,mat(0xf04b32),0,.6,0);box(o,1.55,.15,1.5,mat(0xffd05a),0,1.25,0);o.position.set(lane,0,-115);scene.add(o);obstacles.push(o);
+ }
+}
+function endGame(){running=false;ended=true;msg.style.display='block';msg.innerHTML='<h1>🏁 مسابقه تمام شد!</h1><p>امتیاز تو: '+fa(score)+'<br>یک بار دیگر تلاش کن و قهرمان سرعت شو.</p><button id="start">شروع دوباره</button>';document.getElementById('start').onclick=startGame}
+function startGame(){score=0;speed=28;playerX=0;player.position.x=0;elapsed=0;spawnTimer=0;ended=false;running=true;msg.style.display='none';for(const o of [...obstacles,...rivals])scene.remove(o);obstacles=[];rivals=[]}
+document.getElementById('start').onclick=startGame;
+document.getElementById('track').onchange=e=>{buildWorld(e.target.value);if(running)startGame()};
+document.querySelectorAll('.ctrl').forEach(b=>{
+ const k=b.dataset.move;
+ const on=e=>{e.preventDefault();move[k]=true};const off=e=>{e.preventDefault();move[k]=false};
+ b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off);
+});
+window.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')move.left=true;if(e.key==='ArrowRight'||e.key==='d')move.right=true;if(e.key==='ArrowUp'||e.key==='w')move.gas=true;if(e.key==='ArrowDown'||e.key==='s')move.brake=true});
+window.addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')move.left=false;if(e.key==='ArrowRight'||e.key==='d')move.right=false;if(e.key==='ArrowUp'||e.key==='w')move.gas=false;if(e.key==='ArrowDown'||e.key==='s')move.brake=false});
+let audio=null,osc=null,musicOn=false;
+document.getElementById('music').onclick=()=>{musicOn=!musicOn;const b=document.getElementById('music');b.textContent='♫ موسیقی: '+(musicOn?'روشن':'خاموش');if(musicOn){audio=new (window.AudioContext||window.webkitAudioContext)();osc=audio.createOscillator();let gain=audio.createGain();osc.type='triangle';osc.frequency.value=180;gain.gain.value=.025;osc.connect(gain);gain.connect(audio.destination);osc.start()}else if(osc){osc.stop();audio.close();osc=null}};
+const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+ if(running){
+  elapsed+=dt;speed=THREE.MathUtils.clamp(speed+(move.gas?24:0)-(move.brake?38:0)-8,16,75);
+  if(move.left)playerX-=dt*7;if(move.right)playerX+=dt*7;playerX=THREE.MathUtils.clamp(playerX,-4.5,4.5);player.position.x=THREE.MathUtils.lerp(player.position.x,playerX,.22);
+  spawnTimer+=dt;if(spawnTimer>Math.max(.7,1.65-speed/100)){spawn();spawnTimer=0}
+  const dz=speed*dt;
+  for(const o of [...obstacles,...rivals]){o.position.z+=dz;if(o.position.z>12){scene.remove(o);obstacles=obstacles.filter(x=>x!==o);rivals=rivals.filter(x=>x!==o);score+=10}}
+  for(const o of [...obstacles,...rivals])if(Math.abs(o.position.z-player.position.z)<2.1&&Math.abs(o.position.x-player.position.x)<1.5){endGame();break}
+  for(const m of laneMarks)m.position.z+=dz;if(laneMarks.length){for(const m of laneMarks)if(m.position.z>15)m.position.z-=200}
+  for(const o of sideObjects){o.position.z+=dz;if(o.position.z>18)o.position.z-=210}
+  score+=dt*speed*.22;scoreEl.textContent=fa(score);speedEl.textContent=fa(speed);
+ }
+ camera.position.x=THREE.MathUtils.lerp(camera.position.x,player.position.x*.22,.04);camera.lookAt(player.position.x*.12,0,-12);
+ renderer.render(scene,camera);
+}
+animate();
+window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
